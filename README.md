@@ -1,6 +1,6 @@
-﻿# Exercice 1 â€” Un broker MQTT et deux applications console
+# Exercice 1 — Un broker MQTT et deux applications console
 
-> Document rempli au fur et Ã  mesure. Ã‰tat : **broker installÃ©, configurÃ© et validÃ© en local** ; test depuis le 2áµ‰ poste et applications Ã  venir.
+> État : **broker, émetteur et afficheur fonctionnels**, validés sur un poste (broker sous Linux/Docker) ; test entre les deux postes à faire.
 
 ## Arborescence
 
@@ -8,12 +8,15 @@
 broker/
   mosquitto.conf   configuration du broker
   acl              droits par utilisateur
-  passwd           mots de passe hachÃ©s (non versionnÃ©)
-  mosquitto.log    journal du broker (non versionnÃ©)
+  passwd           mots de passe hachés (non versionné)
+  mosquitto.log    journal du broker (non versionné)
 tools/
-  mqtt-sub.ps1     abonnÃ© de debug (compte "debug", lit .env)
+  mqtt-sub.ps1     abonné de debug (compte "debug", lit .env)
   mqtt-pub.ps1     publication de debug (compte "debug", lit .env)
-.env               identifiants en clair (non versionnÃ©, Ã  transmettre au binÃ´me en privÃ©)
+emetteur.py        application émettrice (mesures simulées)
+afficheur.py       application d'affichage
+config.py          lecture du .env et création du client MQTT (commun aux deux)
+.env               identifiants en clair (non versionné, à transmettre au binôme en privé)
 ```
 
 ---
@@ -22,46 +25,46 @@ tools/
 
 ### Installation
 
-Poste hÃ´te : Windows 11, Mosquitto **2.1.4** installÃ© directement sous Windows (pas WSL : un broker dans WSL n'est pas joignable depuis un autre poste sans rÃ©glage supplÃ©mentaire).
+Poste hôte : Windows 11, Mosquitto **2.1.4** installé directement sous Windows (pas WSL : un broker dans WSL n'est pas joignable depuis un autre poste sans réglage supplémentaire).
 
 ```powershell
 winget install --id EclipseFoundation.Mosquitto -e
 ```
 
-L'installeur crÃ©e un service Windows `mosquitto` qui Ã©coute **uniquement sur `127.0.0.1:1883`** (configuration par dÃ©faut de Mosquitto 2.x : sans `listener` explicite, il refuse le rÃ©seau). On a constatÃ© :
+L'installeur crée un service Windows `mosquitto` qui écoute **uniquement sur `127.0.0.1:1883`** (configuration par défaut de Mosquitto 2.x : sans `listener` explicite, il refuse le réseau). On a constaté :
 
 ```
 TCP    127.0.0.1:1883    0.0.0.0:0    LISTENING
 TCP    [::1]:1883        [::]:0       LISTENING
 ```
 
-Ce service est arrÃªtÃ© et passÃ© en dÃ©marrage manuel pour libÃ©rer le port, puis on lance le broker avec **notre** configuration (commandes en administrateur) :
+Ce service est arrêté et passé en démarrage manuel pour libérer le port, puis on lance le broker avec **notre** configuration (commandes en administrateur) :
 
 ```powershell
 Stop-Service mosquitto
 Set-Service mosquitto -StartupType Manual
 ```
 
-### Configuration ajoutÃ©e (`broker/mosquitto.conf`)
+### Configuration ajoutée (`broker/mosquitto.conf`)
 
 | Directive | Pourquoi |
 |---|---|
-| `listener 1883 0.0.0.0` | Ã©coute sur toutes les interfaces : ouvre le broker au rÃ©seau de la salle |
+| `listener 1883 0.0.0.0` | écoute sur toutes les interfaces : ouvre le broker au réseau de la salle |
 | `allow_anonymous false` | toute connexion doit fournir un utilisateur et un mot de passe |
-| `password_file â€¦/broker/passwd` | comptes `emetteur`, `afficheur`, `debug` (mots de passe hachÃ©s) |
-| `acl_file â€¦/broker/acl` | chaque compte n'a accÃ¨s qu'Ã  ce dont il a besoin (voir ci-dessous) |
-| `log_dest stdout` + `log_dest file â€¦` , `log_type all`, `connection_messages true` | journal de chaque connexion, refus, dÃ©connexion |
-| `persistence false` | les messages retenus sont gardÃ©s en mÃ©moire seulement (perdus au redÃ©marrage du broker, acceptable ici) |
+| `password_file …/broker/passwd` | comptes `emetteur`, `afficheur`, `debug` (mots de passe hachés) |
+| `acl_file …/broker/acl` | chaque compte n'a accès qu'à ce dont il a besoin (voir ci-dessous) |
+| `log_dest stdout` + `log_dest file …` , `log_type all`, `connection_messages true` | journal de chaque connexion, refus, déconnexion |
+| `persistence false` | les messages retenus sont gardés en mémoire seulement (perdus au redémarrage du broker, acceptable ici) |
 
 ACL (`broker/acl`) :
 
 | Utilisateur | Droit | Topics |
 |---|---|---|
-| `emetteur` | Ã©criture seule | `salle/+/climat/#` |
+| `emetteur` | écriture seule | `salle/+/climat/#` |
 | `afficheur` | lecture seule | `salle/+/climat/#` |
-| `debug` | lecture + Ã©criture | `salle/#` (pour `mosquitto_pub` / `mosquitto_sub`) |
+| `debug` | lecture + écriture | `salle/#` (pour `mosquitto_pub` / `mosquitto_sub`) |
 
-CrÃ©ation des comptes (les mots de passe sont gÃ©nÃ©rÃ©s alÃ©atoirement et rangÃ©s dans `.env`) :
+Création des comptes (les mots de passe sont générés aléatoirement et rangés dans `.env`) :
 
 ```powershell
 & "C:\Program Files\mosquitto\mosquitto_passwd.exe" -c -b broker\passwd emetteur <mot_de_passe>
@@ -71,7 +74,7 @@ CrÃ©ation des comptes (les mots de passe sont gÃ©nÃ©rÃ©s alÃ©atoiremen
 
 ### Pare-feu Windows
 
-Le rÃ©seau Wi-Fi de la salle est classÃ© **Public** par Windows. RÃ¨gle entrante ajoutÃ©e (en administrateur), limitÃ©e au sous-rÃ©seau local :
+Le réseau Wi-Fi de la salle est classé **Public** par Windows. Règle entrante ajoutée (en administrateur), limitée au sous-réseau local :
 
 ```powershell
 New-NetFirewallRule -DisplayName "Mosquitto MQTT 1883 (exercice IOT)" -Direction Inbound -Protocol TCP -LocalPort 1883 -Action Allow -Profile Any -RemoteAddress LocalSubnet
@@ -85,73 +88,111 @@ Depuis la racine du projet :
 & "C:\Program Files\mosquitto\mosquitto.exe" -c broker\mosquitto.conf -v
 ```
 
-### Sur quel port Ã©coute-t-il, et comment l'a-t-on vÃ©rifiÃ© ?
+### Sur quel port écoute-t-il, et comment l'a-t-on vérifié ?
 
-**Port TCP 1883, sur toutes les interfaces IPv4** (adresse du poste sur le Wi-Fi de la salle au moment du test : `10.10.180.251`, Ã  revÃ©rifier avec `ipconfig`).
+**Port TCP 1883, sur toutes les interfaces IPv4** (adresse du poste sur le Wi-Fi de la salle au moment du test : `10.10.180.251`, à revérifier avec `ipconfig`).
 
-VÃ©rifications :
+Vérifications :
 
-1. Journal au dÃ©marrage : `Opening ipv4 listen socket on port 1883.`
-2. `netstat -ano | findstr :1883` â†’ `TCP 0.0.0.0:1883 0.0.0.0:0 LISTENING` (et non plus `127.0.0.1`).
-3. `Test-NetConnection 10.10.180.251 -Port 1883` â†’ `True` (via l'IP rÃ©seau, pas `localhost`).
-4. Connexion anonyme â†’ refusÃ©e : `Connection Refused: not authorised`.
+1. Journal au démarrage : `Opening ipv4 listen socket on port 1883.`
+2. `netstat -ano | findstr :1883` → `TCP 0.0.0.0:1883 0.0.0.0:0 LISTENING` (et non plus `127.0.0.1`).
+3. `Test-NetConnection 10.10.180.251 -Port 1883` → `True` (via l'IP réseau, pas `localhost`).
+4. Connexion anonyme → refusée : `Connection Refused: not authorised`.
 5. Aller-retour avec le compte `debug` et un message retenu :
    ```powershell
    mosquitto_pub -h 10.10.180.251 -u debug -P <mdp> -r -t salle/test/climat/ping -m hello
    mosquitto_sub -h 10.10.180.251 -u debug -P <mdp> -t "salle/#" -v
-   # â†’ salle/test/climat/ping hello
+   # → salle/test/climat/ping hello
    ```
 
 ### Validation en ligne de commande depuis les deux postes
 
-Deux scripts Ã©vitent de taper le mot de passe : ils lisent le compte `debug` dans `.env`.
+Deux scripts évitent de taper le mot de passe : ils lisent le compte `debug` dans `.env`.
 
 ```powershell
-# s'abonner (Ctrl+C pour arrÃªter)
+# s'abonner (Ctrl+C pour arrêter)
 powershell -ExecutionPolicy Bypass -File .\tools\mqtt-sub.ps1 -BrokerHost <IP_DU_BROKER>
 # publier
 powershell -ExecutionPolicy Bypass -File .\tools\mqtt-pub.ps1 -BrokerHost <IP_DU_BROKER> -Message "bonjour"
 ```
 
-**Poste broker â†’ lui-mÃªme (via l'IP rÃ©seau)** : âœ… validÃ©, `salle/test/climat/ping ping depuis debug-pub-PC-MATHO` reÃ§u.
+**Poste broker → lui-même (via l'IP réseau)** : ✅ validé, `salle/test/climat/ping ping depuis debug-pub-PC-MATHO` reçu.
 
-**Poste binÃ´me** (Ã  faire) :
+**Poste binôme** (à faire) :
 
-1. Installer les clients : `winget install --id EclipseFoundation.Mosquitto -e` (Windows ; **ne pas** dÃ©marrer le service, seuls `mosquitto_pub`/`mosquitto_sub` servent) ou `brew install mosquitto` (macOS) / `sudo apt install mosquitto-clients` (Linux).
-2. RÃ©cupÃ©rer le dossier `tools/` et le fichier `.env` (par un canal privÃ©), sur le mÃªme Wi-Fi, VPN coupÃ©.
-3. JoignabilitÃ© : `Test-NetConnection <IP_DU_BROKER> -Port 1883` doit rÃ©pondre `TcpTestSucceeded : True`.
-4. Sens binÃ´me â†’ broker : sur le binÃ´me `mqtt-pub.ps1`, le message doit apparaÃ®tre dans l'abonnÃ© du poste broker.
-5. Sens broker â†’ binÃ´me : sur le binÃ´me `mqtt-sub.ps1`, puis publier depuis le poste broker.
-6. Dans le journal du broker, on doit voir `New client connected from <IP_DU_BINOME> â€¦ u'debug'`.
+1. Installer les clients : `winget install --id EclipseFoundation.Mosquitto -e` (Windows ; **ne pas** démarrer le service, seuls `mosquitto_pub`/`mosquitto_sub` servent) ou `brew install mosquitto` (macOS) / `sudo apt install mosquitto-clients` (Linux).
+2. Récupérer le dossier `tools/` et le fichier `.env` (par un canal privé), sur le même Wi-Fi, VPN coupé.
+3. Joignabilité : `Test-NetConnection <IP_DU_BROKER> -Port 1883` doit répondre `TcpTestSucceeded : True`.
+4. Sens binôme → broker : sur le binôme `mqtt-pub.ps1`, le message doit apparaître dans l'abonné du poste broker.
+5. Sens broker → binôme : sur le binôme `mqtt-sub.ps1`, puis publier depuis le poste broker.
+6. Dans le journal du broker, on doit voir `New client connected from <IP_DU_BINOME> … u'debug'`.
 
-Si rien ne passe : journal du broker, pare-feu, VPN actif, mÃªme rÃ©seau Wi-Fi ? (Un rÃ©seau d'Ã©cole peut aussi isoler les clients Wi-Fi entre eux : dans ce cas, partage de connexion depuis un tÃ©lÃ©phone.)
+Si rien ne passe : journal du broker, pare-feu, VPN actif, même réseau Wi-Fi ? (Un réseau d'école peut aussi isoler les clients Wi-Fi entre eux : dans ce cas, partage de connexion depuis un téléphone.)
 
-### PiÃ¨ge rencontrÃ© : identifiant client accentuÃ©
+### Piège rencontré : identifiant client accentué
 
-Premier essai avec un identifiant construit Ã  partir du nom du PC (qui contient un accent) : `mosquitto_pub` s'arrÃªtait **sans aucun message**, code de sortie 1, et le broker ne voyait mÃªme pas la connexion. Windows PowerShell 5.1 transmet l'argument dans l'encodage ANSI, ce n'est donc pas de l'UTF-8 valide, et le client l'abandonne. Solution : identifiants client **en ASCII uniquement** (les scripts retirent accents et caractÃ¨res spÃ©ciaux). Ã€ retenir pour nos applications.
-
----
-
-## 2. Les dÃ©cisions prises Ã  deux
-
-1. **Les topics** â€” _proposition Ã  valider_ : un topic par mesure, `salle/<binome>/climat/temperature`, `â€¦/humidite`, `â€¦/pression`. Permet de s'abonner Ã  une seule mesure ou Ã  toutes avec `salle/<binome>/climat/#`, et le retain garde la derniÃ¨re valeur **de chaque** mesure.
-2. **Le format du message** â€” _proposition Ã  valider_ : JSON `{"valeur": 21.4, "unite": "Â°C", "horodatage": "2026-12-08T13:40:00Z"}`. L'unitÃ© et l'heure de la mesure voyagent avec la valeur : le message se suffit Ã  lui-mÃªme.
-3. **Le dernier message connu** â€” _proposition Ã  valider_ : publication avec **retain**, l'afficheur affiche tout de suite la derniÃ¨re mesure en dÃ©marrant. (Le broker les garde en mÃ©moire : `persistence false`.)
-4. **L'accÃ¨s au broker** â€” **dÃ©cidÃ©** : protÃ©gÃ©. Pas d'anonyme, un compte par application, ACL qui limite l'Ã©metteur Ã  l'Ã©criture et l'afficheur Ã  la lecture, pare-feu limitÃ© au sous-rÃ©seau local.
-   Risque acceptÃ© : le trafic n'est **pas chiffrÃ©** (pas de TLS), donc les mots de passe et les mesures circulent en clair sur le Wi-Fi de la salle. Acceptable pour des donnÃ©es simulÃ©es sans valeur, pas pour un vrai dÃ©ploiement.
-5. _(Le sujet annonce cinq dÃ©cisions mais n'en liste que quatre â€” Ã  clarifier.)_
+Premier essai avec un identifiant construit à partir du nom du PC (qui contient un accent) : `mosquitto_pub` s'arrêtait **sans aucun message**, code de sortie 1, et le broker ne voyait même pas la connexion. Windows PowerShell 5.1 transmet l'argument dans l'encodage ANSI, ce n'est donc pas de l'UTF-8 valide, et le client l'abandonne. Solution : identifiants client **en ASCII uniquement** (les scripts retirent accents et caractères spéciaux). À retenir pour nos applications.
 
 ---
 
-## 3. Installer les dÃ©pendances
+## 2. Les décisions prises à deux
 
-_Ã€ complÃ©ter._
+1. **Les topics** — _proposition à valider_ : un topic par mesure, `salle/<binome>/climat/temperature`, `…/humidite`, `…/pression`. Permet de s'abonner à une seule mesure ou à toutes avec `salle/<binome>/climat/#`, et le retain garde la dernière valeur **de chaque** mesure.
+2. **Le format du message** — _proposition à valider_ : JSON `{"valeur": 21.4, "unite": "°C", "horodatage": "2026-12-08T13:40:00Z"}`. L'unité et l'heure de la mesure voyagent avec la valeur : le message se suffit à lui-même.
+3. **Le dernier message connu** — _proposition à valider_ : publication avec **retain**, l'afficheur affiche tout de suite la dernière mesure en démarrant. (Le broker les garde en mémoire : `persistence false`.)
+4. **L'accès au broker** — **décidé** : protégé. Pas d'anonyme, un compte par application, ACL qui limite l'émetteur à l'écriture et l'afficheur à la lecture, pare-feu limité au sous-réseau local.
+   Risque accepté : le trafic n'est **pas chiffré** (pas de TLS), donc les mots de passe et les mesures circulent en clair sur le Wi-Fi de la salle. Acceptable pour des données simulées sans valeur, pas pour un vrai déploiement.
+5. _(Le sujet annonce cinq décisions mais n'en liste que quatre — à clarifier.)_
 
-## 4. Lancer l'Ã©metteur
+---
 
-_Ã€ complÃ©ter._
+## 3. Installer les dépendances
+
+Les deux applications sont en Python 3 (≥ 3.9) et n'ont qu'une dépendance, `paho-mqtt` (voir `requirements.txt`). Il faut aussi le fichier `.env` à la racine du projet.
+
+```bash
+# Linux / macOS
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+```powershell
+# Windows
+py -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+```
+
+Dans la suite, `python` désigne celui du venv (`.venv/bin/python` ou `.venv\Scripts\python`).
+
+## 4. Lancer l'émetteur
+
+```bash
+python emetteur.py <IP_DU_BROKER> [--binome NOM] [--periode SECONDES]
+```
+
+Se connecte avec le compte `emetteur` et publie toutes les 5 secondes (par défaut) une température, une humidité et une pression **simulées** sur `salle/<binome>/climat/<mesure>` (binôme par défaut : `demo`), en JSON, avec retain. Ctrl+C pour arrêter.
 
 ## 5. Lancer l'afficheur
 
-_Ã€ complÃ©ter._
+```bash
+python afficheur.py <IP_DU_BROKER> [--topic "salle/+/climat/#"]
+```
 
+Se connecte avec le compte `afficheur` et affiche chaque mesure reçue ; les dernières valeurs connues arrivent dès le démarrage, marquées `(retenu)` :
+
+```
+[2026-12-08T14:34:18Z] salle/demo/climat/temperature : 19.7 °C (retenu)
+[2026-12-08T14:34:20Z] salle/demo/climat/humidite : 48.0 %
+```
+
+## 6. Broker et outils de debug sous Linux
+
+La configuration `broker/mosquitto.conf` contient des chemins Windows. Pour héberger le broker sur un poste Linux (Docker requis), avec les mêmes comptes (lus dans `.env`) et la même ACL :
+
+```bash
+./tools/broker-local.sh                        # broker sur le port 1883, Ctrl+C pour arrêter
+./tools/mqtt-sub.sh <IP_DU_BROKER>             # équivalent de mqtt-sub.ps1
+./tools/mqtt-pub.sh <IP_DU_BROKER> "bonjour"   # équivalent de mqtt-pub.ps1
+```
+
+Les scripts utilisent `mosquitto_pub` / `mosquitto_sub` s'ils sont installés, sinon l'image Docker `eclipse-mosquitto:2`.

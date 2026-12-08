@@ -1,3 +1,5 @@
 ﻿.env
 broker/passwd
 broker/mosquitto.log
+.venv/
+__pycache__/
