@@ -1,0 +1,11 @@
+# L'emetteur ne peut qu'ecrire sous salle/.../climat/
+user emetteur
+topic write salle/+/climat/#
+
+# L'afficheur ne peut que lire sous salle/.../climat/
+user afficheur
+topic read salle/+/climat/#
+
+# Compte de debug pour mosquitto_pub / mosquitto_sub : tout sous salle/
+user debug
+topic readwrite salle/#
