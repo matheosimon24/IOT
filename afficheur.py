@@ -36,7 +36,10 @@ def main():
 
     client.on_connect = on_connect
     client.on_message = on_message
-    client.connect(args.broker, PORT)
+    try:
+        client.connect(args.broker, PORT)
+    except OSError as erreur:
+        sys.exit(f"Broker injoignable ({args.broker}:{PORT}) : {erreur}")
     try:
         client.loop_forever()
     except KeyboardInterrupt:

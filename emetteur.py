@@ -36,7 +36,10 @@ def main():
             print(f"Connecte a {args.broker}:{PORT}")
 
     client.on_connect = on_connect
-    client.connect(args.broker, PORT)
+    try:
+        client.connect(args.broker, PORT)
+    except OSError as erreur:
+        sys.exit(f"Broker injoignable ({args.broker}:{PORT}) : {erreur}")
     client.loop_start()
     try:
         while True:
