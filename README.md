@@ -1,6 +1,6 @@
 # Exercice 1 — Un broker MQTT et deux applications console
 
-> État : **broker, émetteur et afficheur fonctionnels**, validés sur un poste (broker sous Linux/Docker) ; test entre les deux postes à faire.
+> État : **broker, émetteur, afficheur et interface web fonctionnels**. Entre les deux postes : réception validée (poste Windows abonné au broker hébergé sous Linux) ; publication depuis le poste Windows et applications Python côté Windows restent à tester.
 
 ## Arborescence
 
@@ -119,7 +119,9 @@ powershell -ExecutionPolicy Bypass -File .\tools\mqtt-pub.ps1 -BrokerHost <IP_DU
 
 **Poste broker → lui-même (via l'IP réseau)** : ✅ validé, `salle/test/climat/ping ping depuis debug-pub-PC-MATHO` reçu.
 
-**Poste binôme** (à faire) :
+**Entre les deux postes** (broker hébergé sur le poste Linux via `tools/broker-local.sh`, les deux postes sur le même partage de connexion) : ✅ sens broker → binôme validé. Le poste Windows s'abonne avec `mqtt-sub.ps1` (journal du broker : `New client connected … as debug-sub-PC-MATHO … u'debug'`) et reçoit les mesures `salle/hugo/climat/…` de l'émetteur. Sens binôme → broker : à faire.
+
+**Procédure pour le poste binôme** :
 
 1. Installer les clients : `winget install --id EclipseFoundation.Mosquitto -e` (Windows ; **ne pas** démarrer le service, seuls `mosquitto_pub`/`mosquitto_sub` servent) ou `brew install mosquitto` (macOS) / `sudo apt install mosquitto-clients` (Linux).
 2. Récupérer le dossier `tools/` et le fichier `.env` (par un canal privé), sur le même Wi-Fi, VPN coupé.
