@@ -1,30 +1,51 @@
 # Exercice 1 — Un broker MQTT et deux applications console
 
-> État : **broker, émetteur, afficheur et interface web fonctionnels**. Entre les deux postes : réception validée (poste Windows abonné au broker hébergé sous Linux). Applications Python testées sous Windows sur le broker local ; afficheur Windows ↔ broker Linux encore à tester.
+> **État**
+> - ✅ Broker Windows et broker Linux configurés à l'identique (authentification, ACL), joignables sur le réseau.
+> - ✅ Émetteur, afficheur et interface web fonctionnels, testés sous Windows (connexion, erreurs, Ctrl+C).
+> - ✅ Entre les deux postes : le poste Windows reçoit les mesures du broker Linux (`mosquitto_sub`).
+> - ⏳ À faire : afficheur Windows sur le broker Linux avec l'émetteur du binôme ; publication depuis le poste Windows ; vérification du port côté Linux ; 5ᵉ décision.
 
 ## Arborescence
 
 ```
 broker/
-  mosquitto.conf   configuration du broker
-  acl              droits par utilisateur
-  passwd           mots de passe hachés (non versionné)
-  mosquitto.log    journal du broker (non versionné)
+  mosquitto.conf          configuration du broker Windows
+  mosquitto.docker.conf   même configuration pour le broker Linux (Docker)
+  acl                     droits par utilisateur (commun aux deux brokers)
+  passwd                  mots de passe hachés (non versionné)
+  mosquitto.log           journal du broker Windows (non versionné)
 tools/
-  mqtt-sub.ps1     abonné de debug (compte "debug", lit .env)
-  mqtt-pub.ps1     publication de debug (compte "debug", lit .env)
-emetteur.py        application émettrice (mesures simulées)
-afficheur.py       application d'affichage
-interface.py       interface web (dernières mesures dans le navigateur)
-config.py          lecture du .env et création du client MQTT (commun aux applications)
-.env               identifiants en clair (non versionné, à transmettre au binôme en privé)
+  mqtt-sub.ps1 / .sh      abonné de debug (compte "debug", lit .env) — Windows / Linux
+  mqtt-pub.ps1 / .sh      publication de debug (compte "debug", lit .env) — Windows / Linux
+  broker-local.sh         lance le broker Linux dans Docker
+  _mqtt-common.sh         fonctions communes aux scripts .sh
+emetteur.py               application émettrice (mesures simulées)
+afficheur.py              application d'affichage
+interface.py              interface web (dernières mesures dans le navigateur), en plus du sujet
+config.py                 réglages (arguments, variables d'environnement, .env) et client MQTT communs
+requirements.txt          dépendance Python (paho-mqtt)
+.env                      identifiants en clair (non versionné, à transmettre au binôme en privé)
 ```
 
 ---
 
 ## 1. Le broker
 
-### Installation
+### Deux brokers possibles, même configuration
+
+| | Poste Linux (binôme) | Poste Windows |
+|---|---|---|
+| Rôle | **broker utilisé pour la démo** (`172.20.10.3:1883` sur le partage de connexion) | broker de secours, et tests en local |
+| Installation | Docker, image `eclipse-mosquitto:2` (section 7) | Mosquitto 2.1.4 natif (ci-dessous) |
+| Configuration | `broker/mosquitto.docker.conf` | `broker/mosquitto.conf` |
+| Comptes / droits | mêmes comptes (générés depuis `.env`), même `broker/acl` | idem |
+
+Les deux fichiers de configuration ont les mêmes directives ; seuls les chemins changent. Les applications ne savent pas lequel tourne : seule l'adresse passée en argument (ou dans `MQTT_BROKER`) change.
+
+L'afficheur tourne sur le poste qui **n'héberge pas** le broker : avec le broker Linux, c'est le poste Windows.
+
+### Installation (poste Windows)
 
 Poste hôte : Windows 11, Mosquitto **2.1.4** installé directement sous Windows (pas WSL : un broker dans WSL n'est pas joignable depuis un autre poste sans réglage supplémentaire).
 
@@ -89,7 +110,7 @@ Depuis la racine du projet :
 & "C:\Program Files\mosquitto\mosquitto.exe" -c broker\mosquitto.conf -v
 ```
 
-### Sur quel port écoute-t-il, et comment l'a-t-on vérifié ?
+### Sur quel port écoute le broker Windows, et comment l'a-t-on vérifié ?
 
 **Port TCP 1883, sur toutes les interfaces IPv4** (adresse du poste sur le Wi-Fi de la salle au moment du test : `10.10.180.251`, à revérifier avec `ipconfig`).
 
@@ -241,3 +262,18 @@ La configuration `broker/mosquitto.conf` contient des chemins Windows. Pour héb
 ```
 
 Les scripts utilisent `mosquitto_pub` / `mosquitto_sub` s'ils sont installés, sinon l'image Docker `eclipse-mosquitto:2`.
+
+`broker-local.sh` régénère à chaque lancement le fichier de mots de passe hachés à partir du `.env` (les mots de passe passent par l'environnement du conteneur, jamais en argument), copie `broker/acl` et `broker/mosquitto.docker.conf` dans un dossier temporaire, puis lance le conteneur avec `-p 1883:1883` : Docker publie le port sur toutes les interfaces du poste.
+
+### Sur quel port écoute le broker Linux, et comment le vérifier ?
+
+**Port TCP 1883**, publié par Docker sur toutes les interfaces (`0.0.0.0:1883`), et `listener 1883 0.0.0.0` dans le conteneur.
+
+Vérifications à faire sur le poste Linux, broker lancé (_résultats à recopier ici_) :
+
+1. Journal au démarrage : `Opening ipv4 listen socket on port 1883.`
+2. `docker ps --filter name=iot-mosquitto` → colonne PORTS : `0.0.0.0:1883->1883/tcp`
+3. `ss -ltn | grep 1883` → `LISTEN … 0.0.0.0:1883`
+4. Pare-feu : si `ufw` est actif, `sudo ufw allow from 172.20.10.0/28 to any port 1883 proto tcp`. (Attention : les règles publiées par Docker passent souvent **avant** `ufw` ; le port peut donc être ouvert même sans cette règle.)
+5. Depuis le poste Windows : `Test-NetConnection 172.20.10.3 -Port 1883` → `TcpTestSucceeded : True` (✅ constaté le 08/12/2026).
+6. Connexion anonyme refusée : `mosquitto_sub -h 172.20.10.3 -t "salle/#"` → `Connection Refused: not authorised`.
