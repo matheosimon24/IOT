@@ -15,7 +15,8 @@ tools/
   mqtt-pub.ps1     publication de debug (compte "debug", lit .env)
 emetteur.py        application émettrice (mesures simulées)
 afficheur.py       application d'affichage
-config.py          lecture du .env et création du client MQTT (commun aux deux)
+interface.py       interface web (dernières mesures dans le navigateur)
+config.py          lecture du .env et création du client MQTT (commun aux applications)
 .env               identifiants en clair (non versionné, à transmettre au binôme en privé)
 ```
 
@@ -185,7 +186,15 @@ Se connecte avec le compte `afficheur` et affiche chaque mesure reçue ; les der
 [2026-12-08T14:34:20Z] salle/demo/climat/humidite : 48.0 %
 ```
 
-## 6. Broker et outils de debug sous Linux
+## 6. Interface web (en plus du sujet)
+
+```bash
+python interface.py <IP_DU_BROKER> [--port 8000]
+```
+
+Puis ouvrir <http://localhost:8000> : une carte par mesure, regroupées par binôme, rafraîchies toutes les 2 secondes. Utilise le compte `afficheur` (lecture seule) et n'est servie que sur le poste qui la lance (`127.0.0.1`).
+
+## 7. Broker et outils de debug sous Linux
 
 La configuration `broker/mosquitto.conf` contient des chemins Windows. Pour héberger le broker sur un poste Linux (Docker requis), avec les mêmes comptes (lus dans `.env`) et la même ACL :
 

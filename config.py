@@ -17,11 +17,11 @@ def lire_env():
     return dict(ligne.strip().split("=", 1) for ligne in lignes if "=" in ligne)
 
 
-def creer_client(role):
+def creer_client(role, nom=None):
     """Client authentifie avec le compte `role` (emetteur ou afficheur) du .env."""
     env = lire_env()
     # Identifiant client en ASCII uniquement (voir le piege note dans le README)
     poste = re.sub(r"[^A-Za-z0-9_-]", "", socket.gethostname())
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"{role}-{poste}")
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"{nom or role}-{poste}")
     client.username_pw_set(env[f"MQTT_USER_{role.upper()}"], env[f"MQTT_PASS_{role.upper()}"])
     return client
