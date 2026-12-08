@@ -1,6 +1,6 @@
 # Exercice 1 — Un broker MQTT et deux applications console
 
-> État : **broker, émetteur, afficheur et interface web fonctionnels**. Entre les deux postes : réception validée (poste Windows abonné au broker hébergé sous Linux) ; publication depuis le poste Windows et applications Python côté Windows restent à tester.
+> État : **broker, émetteur, afficheur et interface web fonctionnels**. Entre les deux postes : réception validée (poste Windows abonné au broker hébergé sous Linux). Applications Python testées sous Windows sur le broker local ; afficheur Windows ↔ broker Linux encore à tester.
 
 ## Arborescence
 
@@ -140,9 +140,10 @@ Premier essai avec un identifiant construit à partir du nom du PC (qui contient
 
 ## 2. Les décisions prises à deux
 
-1. **Les topics** — _proposition à valider_ : un topic par mesure, `salle/<binome>/climat/temperature`, `…/humidite`, `…/pression`. Permet de s'abonner à une seule mesure ou à toutes avec `salle/<binome>/climat/#`, et le retain garde la dernière valeur **de chaque** mesure.
-2. **Le format du message** — _proposition à valider_ : JSON `{"valeur": 21.4, "unite": "°C", "horodatage": "2026-12-08T13:40:00Z"}`. L'unité et l'heure de la mesure voyagent avec la valeur : le message se suffit à lui-même.
-3. **Le dernier message connu** — _proposition à valider_ : publication avec **retain**, l'afficheur affiche tout de suite la dernière mesure en démarrant. (Le broker les garde en mémoire : `persistence false`.)
+1. **Les topics** — **décidé** : un topic par mesure, `salle/<binome>/climat/temperature`, `…/humidite`, `…/pression`. On peut s'abonner à une seule mesure ou à toutes avec `salle/<binome>/climat/#` ; le nom de la mesure est dans le topic, donc le broker (ACL, retain) et les abonnés la distinguent sans lire le message ; le retain garde la dernière valeur **de chaque** mesure (avec un seul topic, il n'en garderait qu'un message).
+2. **Le format du message** — **décidé** : JSON `{"valeur": 21.4, "unite": "°C", "horodatage": "2026-12-08T13:40:00Z"}`. Lisible par un humain et par n'importe quel langage. L'unité et l'heure de la mesure voyagent avec la valeur : le message se suffit à lui-même. L'heure est en UTC (ISO 8601, suffixe `Z`) pour ne pas dépendre du fuseau de l'émetteur ; l'afficheur la convertit en heure locale.
+3. **Le dernier message connu** — **décidé** : publication avec **retain**, l'afficheur affiche tout de suite la dernière mesure en démarrant, marquée « dernière valeur connue, mesurée à … » pour qu'on ne la confonde pas avec une mesure fraîche. (Le broker les garde en mémoire : `persistence false`, elles sont perdues s'il redémarre.)
+   **QoS 1** (au moins une fois) à l'émission et à l'abonnement : une mesure n'est pas perdue sur une coupure brève du Wi-Fi ; un éventuel doublon est sans conséquence pour un affichage. QoS 2 serait plus lourd pour rien.
 4. **L'accès au broker** — **décidé** : protégé. Pas d'anonyme, un compte par application, ACL qui limite l'émetteur à l'écriture et l'afficheur à la lecture, pare-feu limité au sous-réseau local.
    Risque accepté : le trafic n'est **pas chiffré** (pas de TLS), donc les mots de passe et les mesures circulent en clair sur le Wi-Fi de la salle. Acceptable pour des données simulées sans valeur, pas pour un vrai déploiement.
 5. _(Le sujet annonce cinq décisions mais n'en liste que quatre — à clarifier.)_
@@ -167,31 +168,64 @@ py -m venv .venv
 
 Dans la suite, `python` désigne celui du venv (`.venv/bin/python` ou `.venv\Scripts\python`).
 
+### Configuration sans toucher au code
+
+L'adresse du broker, son port et le nom du binôme (donc le préfixe `salle/<binome>/climat/`) se règlent, par ordre de priorité :
+
+| Réglage | Argument | Variable d'environnement ou ligne du `.env` | Défaut |
+|---|---|---|---|
+| adresse du broker | 1er argument | `MQTT_BROKER` | _(obligatoire)_ |
+| port du broker | `--port-mqtt` | `MQTT_PORT` | `1883` |
+| nom du binôme | `--binome` | `MQTT_BINOME` | `demo` |
+
+Exemple : ajouter `MQTT_BROKER=172.20.10.3` et `MQTT_BINOME=<nom>` dans le `.env` permet ensuite de lancer simplement `python emetteur.py` et `python afficheur.py`.
+
+Chaque application a son propre identifiant client : `emetteur-<poste>`, `afficheur-<poste>`, `interface-<poste>` (nom du poste réduit à l'ASCII).
+
 ## 4. Lancer l'émetteur
 
 ```bash
-python emetteur.py <IP_DU_BROKER> [--binome NOM] [--periode SECONDES]
+python emetteur.py <IP_DU_BROKER> [--port-mqtt PORT] [--binome NOM] [--periode SECONDES]
 ```
 
-Se connecte avec le compte `emetteur` et publie toutes les 5 secondes (par défaut) une température, une humidité et une pression **simulées** sur `salle/<binome>/climat/<mesure>` (binôme par défaut : `demo`), en JSON, avec retain. Ctrl+C pour arrêter.
+Se connecte avec le compte `emetteur`, attend que le broker accepte la connexion, puis publie toutes les 5 secondes (par défaut) une température, une humidité et une pression **simulées** sur `salle/<binome>/climat/<mesure>`, en JSON, avec retain et QoS 1. Chaque envoi est affiché dans la console. Ctrl+C pour arrêter.
 
 ## 5. Lancer l'afficheur
 
+À lancer sur le poste qui n'héberge pas le broker.
+
 ```bash
-python afficheur.py <IP_DU_BROKER> [--topic "salle/+/climat/#"]
+python afficheur.py <IP_DU_BROKER> [--port-mqtt PORT] [--binome NOM] [--tous]
 ```
 
-Se connecte avec le compte `afficheur` et affiche chaque mesure reçue ; les dernières valeurs connues arrivent dès le démarrage, marquées `(retenu)` :
+Se connecte avec le compte `afficheur`, s'abonne à `salle/<binome>/climat/#` (ou à tous les binômes avec `--tous`) et affiche chaque mesure reçue avec l'**heure de réception**, le nom de la mesure, la valeur et son unité. Les dernières valeurs connues (retain) arrivent dès le démarrage :
 
 ```
-[2026-12-08T14:34:18Z] salle/demo/climat/temperature : 19.7 °C (retenu)
-[2026-12-08T14:34:20Z] salle/demo/climat/humidite : 48.0 %
+Connecte a 127.0.0.1:1883, ecoute de salle/testwin/climat/# - Ctrl+C pour arreter
+16:43:51  Température     21.2 °C   (derniere valeur connue, mesuree a 16:43:48)
+16:43:51  Humidité        44.0 %   (derniere valeur connue, mesuree a 16:43:48)
+16:43:51  Pression      1009.4 hPa   (derniere valeur connue, mesuree a 16:43:48)
+16:43:54  Température     22.4 °C
+16:43:54  Humidité        40.4 %
+16:43:54  Pression      1017.3 hPa
 ```
+
+### Comportement en cas d'erreur (testé sous Windows)
+
+| Situation | Message affiché (code de sortie 1) |
+|---|---|
+| pas d'adresse de broker | `error: adresse du broker manquante : la passer en argument ou dans MQTT_BROKER` |
+| broker arrêté / mauvais port | `Broker injoignable (127.0.0.1:1999) : [WinError 10061] Aucune connexion n'a pu être établie…` |
+| adresse inconnue | `Broker injoignable (hote-inexistant.invalid:1883) : [Errno 11001] getaddrinfo failed` |
+| mauvais mot de passe | `Connexion refusee par le broker : Not authorized` (l'émetteur ne publie rien) |
+| broker muet | `Pas de reponse du broker … apres 10 s.` (émetteur) |
+| `.env` absent ou incomplet | `Fichier .env introuvable …` / `Identifiants … absents du fichier .env.` |
+| Ctrl+C | `Arret de l'emetteur.` / `Arret de l'afficheur.` après déconnexion propre |
 
 ## 6. Interface web (en plus du sujet)
 
 ```bash
-python interface.py <IP_DU_BROKER> [--port 8000]
+python interface.py <IP_DU_BROKER> [--port-mqtt PORT] [--port 8000]
 ```
 
 Puis ouvrir <http://localhost:8000> : une carte par mesure, regroupées par binôme, rafraîchies toutes les 2 secondes. Utilise le compte `afficheur` (lecture seule) et n'est servie que sur le poste qui la lance (`127.0.0.1`).

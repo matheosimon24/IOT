@@ -1,6 +1,6 @@
 """Interface web : affiche dans le navigateur les dernieres mesures recues du broker.
 
-Usage : python interface.py <IP_DU_BROKER> [--port 8000]     puis ouvrir http://localhost:8000
+Usage : python interface.py <IP_DU_BROKER> [--port-mqtt PORT] [--port 8000]     puis ouvrir http://localhost:8000
 """
 import argparse
 import json
@@ -8,7 +8,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from config import PORT, creer_client
+from config import ajouter_options_broker, connecter, creer_client, lire_options
 
 mesures = {}  # topic -> {"valeur", "unite", "horodatage"}
 verrou = threading.Lock()
@@ -79,9 +79,9 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("broker", help="adresse IP du broker")
+    ajouter_options_broker(parser, avec_binome=False)  # l'interface affiche tous les binomes
     parser.add_argument("--port", type=int, default=8000, help="port de la page web (defaut : 8000)")
-    args = parser.parse_args()
+    args = lire_options(parser)
 
     client = creer_client("afficheur", nom="interface")  # identifiant distinct pour cohabiter avec afficheur.py
 
@@ -102,10 +102,7 @@ def main():
 
     client.on_connect = on_connect
     client.on_message = on_message
-    try:
-        client.connect(args.broker, PORT)
-    except OSError as erreur:
-        sys.exit(f"Broker injoignable ({args.broker}:{PORT}) : {erreur}")
+    connecter(client, args)
     client.loop_start()
 
     # Page servie uniquement sur ce poste (127.0.0.1)
